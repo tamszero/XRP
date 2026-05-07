@@ -1,0 +1,334 @@
+﻿기능 명세서
+LivingFund — 유학생 생활비 금융 서비스
+ver 1.0  |  2025.04
+1. 프로젝트 개요
+항목
+내용
+프로젝트명
+LivingFund
+목적
+유학생 생활비 흐름을 XRPL 기반 검증 가능한 금융 데이터로 관리
+대상 사용자
+해외 교환학생 / 유학생
+핵심 기술
+XRPL, FastAPI, Claude API, React Native
+작성일
+2025년 4월
+이 제품은 XRPL로 결제를 하는 서비스가 아니라, 유학생의 생활비 흐름을 “검증 가능한 금융 데이터”로 만드는 서비스입니다.
+2. 핵심 기능 목록
+기능 ID
+기능명
+담당
+우선순위
+F-01
+지갑 생성 및 조회
+B (백엔드/XRPL)
+P1 필수
+F-02
+생활비 충전 (부모 → 학생)
+B (백엔드/XRPL)
+P1 필수
+F-03
+자동 환전 (Path Payment)
+B (백엔드/XRPL)
+P1 필수
+F-04
+다중통화 잔액 조회
+B (백엔드/XRPL)
+P1 필수
+F-05
+소비 내역 입력 및 저장
+C (AI/데이터)
+P1 필수
+F-06
+AI 카테고리 자동 분류
+C (AI/데이터)
+P1 필수
+F-07
+기간별 리포트 생성
+C (AI/데이터)
+P1 필수
+F-08
+Merkle Tree 생성 및 해싱
+C (AI/데이터)
+P1 필수
+F-09
+XRPL 온체인 앵커링
+B (백엔드/XRPL)
+P1 필수
+F-10
+온체인 검증 화면
+A (프론트) + B
+P2 권장
+F-11
+전체 UI / 화면 구성
+A (프론트엔드)
+P1 필수
+3. 기능별 상세 명세
+F-01  지갑 생성 및 조회
+항목
+내용
+설명
+XRPL 기반 지갑을 생성하고, 다중통화 잔액을 조회한다
+담당
+B (백엔드/XRPL)
+입력
+사용자 ID
+처리
+xrpl-py keypair 생성 → TrustSet 실행 → DB 저장
+출력
+xrpl_address, 잔액 목록 [{currency, amount}]
+관련 TX
+TrustSet
+F-02  생활비 충전
+항목
+내용
+설명
+부모가 학생 지갑으로 생활비를 송금한다 (XRPL Payment)
+담당
+B (백엔드/XRPL)
+입력
+wallet_id, amount, currency, sender_address
+처리
+Payment 트랜잭션 생성 → XRPL Testnet 전송 → DB 이벤트 저장
+출력
+tx_id, status, xrpl_tx_hash
+관련 TX
+Payment
+F-03  자동 환전
+항목
+내용
+설명
+사용자가 통화를 선택하지 않아도 Path Payment로 자동 환전
+담당
+B (백엔드/XRPL)
+입력
+wallet_id, from_currency, to_currency, amount
+처리
+DEX 경로 탐색 → PathPayment 트랜잭션 생성 → 환율 계산 → DB 저장
+출력
+exchanged_amount, rate, xrpl_tx_hash
+관련 TX
+PathPayment
+F-05  소비 내역 입력 및 저장
+항목
+내용
+설명
+사용자가 소비를 기록하면 DB에 저장하고 event_hash를 생성한다
+담당
+C (AI/데이터)
+입력
+wallet_id, amount, currency, description
+처리
+DB 저장 → AI 분류 호출 → event_hash(sha256) 생성
+출력
+expense_id, category, event_hash
+비고
+소비 원문은 오프체인(DB)에만 저장
+F-06  AI 카테고리 자동 분류
+항목
+내용
+설명
+Claude API를 사용해 소비 설명을 카테고리로 자동 분류
+담당
+C (AI/데이터)
+입력
+description, amount, currency
+처리
+Claude API 호출 → JSON 응답 파싱 → DB category 업데이트
+출력
+category (식비/교통/주거/의료/쇼핑/교육/여가/기타)
+비고
+분류 실패 시 '기타' 처리
+F-07  기간별 리포트 생성
+항목
+내용
+설명
+선택 기간의 소비를 집계해 리포트를 생성하고 앵커링 요청
+담당
+C (AI/데이터)
+입력
+wallet_id, period_start, period_end
+처리
+기간 내 expense 조회 → 카테고리별 집계 → Merkle Root 생성 → 앵커링 요청
+출력
+report_id, merkle_root, anchor_tx_id, summary
+비고
+리포트 내용은 오프체인 저장, merkle_root만 온체인
+F-08  Merkle Tree 생성 및 해싱
+항목
+내용
+설명
+소비 내역의 event_hash를 leaf로 Merkle Tree를 생성한다
+담당
+C (AI/데이터)
+입력
+event_hash 목록
+처리
+sha256(event_hash) → leaf 생성 → Merkle Tree 빌드 → root 추출
+출력
+merkle_root (hex string)
+비고
+단일 소비도 Merkle Tree 처리 (leaf 1개)
+F-09  XRPL 온체인 앵커링
+항목
+내용
+설명
+Merkle Root를 XRPL 트랜잭션 Memo 필드에 기록해 무결성 증명
+담당
+B (백엔드/XRPL)
+입력
+report_id, merkle_root
+처리
+Payment TX 생성 → Memo에 merkle_root(hex) 삽입 → XRPL 전송 → DB 저장
+출력
+anchor_tx_id, xrpl_tx_hash
+관련 TX
+Payment (Memo 포함)
+F-10  온체인 검증 화면
+항목
+내용
+설명
+anchor_tx_id로 XRPL을 조회해 리포트의 무결성을 검증한다
+담당
+A (UI) + B (검증 로직)
+입력
+anchor_tx_id
+처리
+XRPL TX 조회 → Memo에서 merkle_root 추출 → DB 값과 비교
+출력
+valid(true/false), merkle_root, timestamp, XRPL 익스플로러 링크
+비고
+검증 결과를 화면에 시각적으로 표시
+4. 핵심 데이터 흐름
+온체인 vs 오프체인 구분
+구분
+저장 위치
+내용
+온체인 (XRPL)
+XRPL Ledger
+자산 이동 TX, 앵커링 TX (Merkle Root)
+오프체인 (DB)
+PostgreSQL
+소비 원문, 카테고리, 금액, event_hash, 리포트 내용
+사용자 행동 시나리오
+단계
+행동
+발생 TX
+1
+부모가 생활비 송금
+Payment
+2
+앱에서 자동 환전 처리
+PathPayment
+3
+소비 발생 → 앱에 입력
+(없음, 오프체인)
+4
+AI가 카테고리 자동 분류
+(없음, 오프체인)
+5
+월말 리포트 생성 버튼 클릭
+(없음, 오프체인)
+6
+Merkle Tree 생성 → 앵커링
+Payment (Memo)
+7
+검증 화면에서 무결성 확인
+TX 조회만
+5. 데이터베이스 스키마
+wallets
+컬럼
+타입
+설명
+id
+UUID (PK)
+지갑 고유 ID
+xrpl_address
+VARCHAR
+XRPL 퍼블릭 주소
+user_id
+VARCHAR
+사용자 식별자
+created_at
+TIMESTAMP
+생성 시각
+expenses
+컬럼
+타입
+설명
+id
+UUID (PK)
+소비 고유 ID
+wallet_id
+UUID (FK)
+지갑 참조
+amount
+DECIMAL
+금액
+currency
+VARCHAR(10)
+통화 코드 (USD, EUR, KRW 등)
+description
+TEXT
+소비 설명 (원문)
+category
+VARCHAR(20)
+AI 분류 결과
+event_hash
+VARCHAR(64)
+sha256 해시
+created_at
+TIMESTAMP
+소비 발생 시각
+reports
+컬럼
+타입
+설명
+id
+UUID (PK)
+리포트 고유 ID
+wallet_id
+UUID (FK)
+지갑 참조
+period_start
+DATE
+리포트 시작일
+period_end
+DATE
+리포트 종료일
+merkle_root
+VARCHAR(64)
+Merkle Tree 루트 해시
+anchor_tx_id
+VARCHAR(64)
+XRPL 앵커링 TX ID
+created_at
+TIMESTAMP
+리포트 생성 시각
+6. 완성 기준 체크리스트
+#
+기준
+상태
+1
+충전 → XRPL Payment 트랜잭션 정상 발생
+미완료
+2
+환전 → PathPayment 정상 처리
+미완료
+3
+소비 기록 DB 저장 및 조회
+미완료
+4
+AI 카테고리 자동 분류 동작
+미완료
+5
+기간별 리포트 생성
+미완료
+6
+Merkle Root 생성 및 XRPL Memo 앵커링
+미완료
+7
+anchor_tx_id 기반 검증 화면 동작
+미완료
+— LivingFund 팀 —
